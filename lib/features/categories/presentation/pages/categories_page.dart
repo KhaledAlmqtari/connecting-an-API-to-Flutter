@@ -11,7 +11,10 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../domain/entities/category_entity.dart';
 import '../controllers/category_controller.dart';
 import '../widgets/category_form_dialog.dart';
+import '../widgets/category_sync_badge.dart';
 import '../widgets/category_tile.dart';
+import '../widgets/dual_delete_dialog.dart';
+import '../widgets/sync_stats_bar.dart';
 
 class CategoriesPage extends GetView<CategoryController> {
   const CategoriesPage({super.key});
@@ -41,17 +44,12 @@ class CategoriesPage extends GetView<CategoryController> {
   }
 
   void _confirmDelete(CategoryEntity category) {
-    Get.defaultDialog(
-      title: 'تأكيد الحذف',
-      middleText: 'هل أنت متأكد من حذف القسم "${category.name}"؟',
-      textConfirm: 'حذف',
-      textCancel: 'إلغاء',
-      confirmTextColor: Colors.white,
-      buttonColor: Colors.red,
-      onConfirm: () {
-        Get.back();
-        controller.removeCategory(category);
-      },
+    Get.dialog(
+      DualDeleteDialog(
+        category: category,
+        onRemoveLocalOnly: () => controller.removeFromDeviceOnly(category),
+        onDeletePermanently: () => controller.removeCategory(category),
+      ),
     );
   }
 
@@ -86,79 +84,102 @@ class CategoriesPage extends GetView<CategoryController> {
         tooltip: 'إضافة قسم',
         child: const Icon(Icons.add),
       ),
-      body: Obx(() {
-        if (controller.isLoading.value && controller.categories.isEmpty) {
-          return const Center(child: CircularProgressIndicator());
-        }
+      body: Column(
+        children: [
+          const SyncStatsBar(),
+          Expanded(
+            child: Obx(() {
+              if (controller.isLoading.value && controller.categories.isEmpty) {
+                return const Center(child: CircularProgressIndicator());
+              }
 
-        if (controller.errorMessage.value.isNotEmpty &&
-            controller.categories.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: () => controller.fetchCategories(showFullLoader: false),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                const SizedBox(height: 120),
-                const Icon(Icons.error_outline, size: 56, color: Colors.red),
-                const SizedBox(height: 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(
-                    controller.errorMessage.value,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 16),
+              if (controller.errorMessage.value.isNotEmpty &&
+                  controller.categories.isEmpty) {
+                return RefreshIndicator(
+                  onRefresh: () =>
+                      controller.fetchCategories(showFullLoader: false),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      const SizedBox(height: 120),
+                      const Icon(Icons.error_outline,
+                          size: 56, color: Colors.red),
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Text(
+                          controller.errorMessage.value,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Center(
+                        child: ElevatedButton.icon(
+                          onPressed: () => controller.fetchCategories(),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('إعادة المحاولة'),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: ElevatedButton.icon(
-                    onPressed: () => controller.fetchCategories(),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('إعادة المحاولة'),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
+                );
+              }
 
-        if (controller.categories.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: () => controller.fetchCategories(showFullLoader: false),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: const [
-                SizedBox(height: 140),
-                Icon(Icons.category_outlined, size: 64, color: Colors.grey),
-                SizedBox(height: 12),
-                Center(
-                  child: Text(
-                    'لا توجد أقسام حالياً، أضف قسماً جديداً أو اسحب للتحديث.',
-                    textAlign: TextAlign.center,
+              if (controller.categories.isEmpty) {
+                return RefreshIndicator(
+                  onRefresh: () =>
+                      controller.fetchCategories(showFullLoader: false),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(height: 140),
+                      Icon(Icons.category_outlined,
+                          size: 64, color: Colors.grey),
+                      SizedBox(height: 12),
+                      Center(
+                        child: Text(
+                          'لا توجد أقسام حالياً، أضف قسماً جديداً أو اسحب للتحديث.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-          );
-        }
+                );
+              }
 
-        return RefreshIndicator(
-          onRefresh: () => controller.fetchCategories(showFullLoader: false),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(top: 8, bottom: 88),
-            itemCount: controller.categories.length,
-            itemBuilder: (context, index) {
-              final item = controller.categories[index];
-              return CategoryTile(
-                category: item,
-                onEdit: () => _openFormDialog(category: item),
-                onDelete: () => _confirmDelete(item),
+              return RefreshIndicator(
+                onRefresh: () => controller.syncCategories(showFeedback: true),
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(top: 8, bottom: 88),
+                  itemCount: controller.categories.length,
+                  itemBuilder: (context, index) {
+                    final item = controller.categories[index];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 16, top: 4),
+                          child: CategorySyncBadge(
+                            status: item.syncStatus,
+                            isSyncing: controller.isSyncing.value,
+                          ),
+                        ),
+                        CategoryTile(
+                          category: item,
+                          onEdit: () => _openFormDialog(category: item),
+                          onDelete: () => _confirmDelete(item),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               );
-            },
+            }),
           ),
-        );
-      }),
+        ],
+      ),
     );
   }
 }
