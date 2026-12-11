@@ -50,6 +50,20 @@ class NetworkService extends GetxService {
     });
   }
 
+  String _resolveTargetUrl() {
+    final cleanBase = ApiConstants.baseUrl.endsWith('/')
+        ? ApiConstants.baseUrl.substring(0, ApiConstants.baseUrl.length - 1)
+        : ApiConstants.baseUrl;
+
+    if (_healthCheckUrl.startsWith('http')) {
+      return _healthCheckUrl;
+    }
+
+    final path =
+        _healthCheckUrl.startsWith('/') ? _healthCheckUrl : '/$_healthCheckUrl';
+    return '$cleanBase$path';
+  }
+
   // فحص واجهة الشبكة أولاً ثم التحقق من وصول الطلب إلى الخادم فعلياً
   Future<bool> checkConnectivityAndServer() async {
     if (isChecking.value) return isOnline.value;
@@ -57,31 +71,37 @@ class NetworkService extends GetxService {
 
     try {
       final results = await _connectivity.checkConnectivity();
-      final hasInterface = results.any((r) => r != ConnectivityResult.none);
+      final hasInterface =
+          results.any((r) => r != ConnectivityResult.none);
 
       if (!hasInterface) {
+        debugPrint(
+          'NetworkService: no network interface (ConnectivityResult.none)',
+        );
         isOnline.value = false;
         return false;
       }
 
-      // محاولة HEAD أولاً؛ وفي حال رفضه (مثل 405) نجرب GET
+      final url = _resolveTargetUrl();
+      final requestOptions = Options(
+        validateStatus: (status) => status != null && status < 500,
+      );
+
       Response<dynamic> response;
       try {
-        response = await _dio.head(_healthCheckUrl);
-      } on DioException catch (e) {
-        if (e.response?.statusCode == 405 || e.type == DioExceptionType.badResponse) {
-          response = await _dio.get(_healthCheckUrl);
-        } else {
-          rethrow;
-        }
+        response = await _dio.head(url, options: requestOptions);
+      } on DioException {
+        response = await _dio.get(url, options: requestOptions);
       }
 
-      final code = response.statusCode ?? 500;
+      final code = response.statusCode ?? 0;
+      debugPrint('NetworkService: checked $url -> status $code');
+
       final reachable = code >= 200 && code < 500;
       isOnline.value = reachable;
       return reachable;
     } catch (e) {
-      debugPrint('NetworkService check failed: $e');
+      debugPrint('NetworkService: check error -> $e');
       isOnline.value = false;
       return false;
     } finally {
